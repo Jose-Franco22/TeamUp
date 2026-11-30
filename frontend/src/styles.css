@@ -8,6 +8,7 @@
   --open: #cb4900;
   --open-bg: #fbe9df;
   --open-line: #e8ab86;
+  --link: #c14500;
   --warn: #8a6212;
   --warn-bg: #fbf2de;
   --danger: #9b2c2c;
@@ -25,6 +26,7 @@
   --open: #e2590c;
   --open-bg: #3a2414;
   --open-line: #7a4018;
+  --link: #ee5e0d;
   --warn: #e0a94a;
   --warn-bg: #3a2f14;
   --danger: #e2685f;
@@ -67,6 +69,18 @@ body,
 
 button { font-family: inherit; font-size: 14px; cursor: pointer; }
 button:disabled { opacity: 0.45; cursor: default; }
+
+/* Without a rule, links fall back to the browser's #0000EE (#551A8B once
+   visited): about 1.6:1 on dark mode's --paper. Visited links look the same
+   on purpose. :where() keeps this at zero specificity, so class rules
+   (.btn, .nav a, .mark, .guest-note…) still win, visited or not.
+   --link, not --open: --open is 4.29:1 on light --canvas and 4.18:1 on dark
+   --paper, short of AA's 4.5:1 for text. --link is the same hue and
+   saturation with only the lightness moved, the least that clears 4.5:1 on
+   both backgrounds in both themes (light 5.10 / 4.68, dark 4.61 / 5.22) —
+   and so on the admin table's row tint, which is a mix of the two.
+   styles.test.js recomputes these from this file. */
+:where(a:link, a:visited) { color: var(--link); }
 
 /* ---------- top bar ---------- */
 .bar {
@@ -194,6 +208,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 .head > div { min-width: 0; }
 .head h1 { overflow-wrap: anywhere; margin: 0 0 3px; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
 .head p { margin: 0; font-size: 14px; color: var(--slate); }
+/* More than one control in a page header (#40 put Export beside Refresh).
+   Wraps rather than squashing, since an inline error can land beside them. */
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .section { font-size: 15px; font-weight: 600; margin: 26px 0 10px; }
 .section:first-of-type { margin-top: 0; }
@@ -201,29 +218,262 @@ button:disabled { opacity: 0.45; cursor: default; }
 .switch { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--slate); cursor: pointer; }
 .switch input { accent-color: var(--open); width: 15px; height: 15px; margin: 0; }
 
-/* ---------- cards ---------- */
-/* Admin tables scroll within the page on small screens. */
-.admin-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0 0 24px; }
-.admin-summary > div { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
-.admin-summary dt { font-size: 13px; color: var(--slate); }
-.admin-summary dd { margin: 8px 0 0; font-size: 28px; font-weight: 600; }
-.admin-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 24px; }
-.admin-table { width: 100%; border-collapse: collapse; background: var(--paper); text-align: left; font-size: 13.5px; }
-.admin-table th, .admin-table td { padding: 16px; vertical-align: top; border-bottom: 1px solid var(--line); }
-.admin-table thead { background: var(--canvas); color: var(--slate); }
-.admin-table th { font-weight: 500; }
-.admin-table tbody tr:last-child > * { border-bottom: 0; }
+/* ---------- admin dashboard ---------- */
+/* The formation counts: one compact row. "Students unplaced" is the number
+   an instructor acts on, so the whole segment jumps to that table. */
+.admin-summary {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 24px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.admin-summary > div { display: flex; align-items: baseline; gap: 10px; padding: 9px 16px; }
+.admin-summary > div + div { border-left: 1px solid var(--line); }
+.admin-summary dt { font-size: 13.5px; color: var(--slate); }
+.admin-summary dd { margin: 0; font-size: 18px; font-weight: 600; line-height: 1.35; color: var(--ink); font-variant-numeric: tabular-nums; }
+.summary-jump { position: relative; border-radius: 0 9px 9px 0; }
+.summary-jump a { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
+/* Stretch the link over its segment: a target far bigger than one digit. */
+.summary-jump a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+.summary-jump a:focus-visible { outline: none; }
+.summary-jump a:focus-visible::after { outline: 2px solid var(--open); outline-offset: -2px; }
+.summary-jump svg { fill: none; stroke: var(--open); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.summary-jump:hover { background: var(--canvas); }
+.summary-jump:hover dt { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+/* Clear the sticky top bar when the summary jumps here. */
+.section[id] { scroll-margin-top: 76px; }
+
+/* Data table in four slots: toolbar, header, body, footer. The container
+   has no overflow, so the header can stick to the page as it scrolls. */
+.data-table { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 24px; }
+.table-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.table-control { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--slate); }
+.table-control select {
+  min-width: 0;
+  min-height: 32px;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+.table-control select:focus-visible { outline: 2px solid var(--open); outline-offset: -1px; }
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  padding: 0 2px 0 11px;
+  border: 1px solid var(--open-line);
+  border-radius: 14px;
+  background: var(--open-bg);
+  color: var(--ink);
+  font-size: 13px;
+}
+.filter-chip button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--slate);
+}
+.filter-chip button:hover { color: var(--ink); background: color-mix(in srgb, var(--open-line) 45%, transparent); }
+.filter-chip button:focus-visible { outline: 2px solid var(--open); outline-offset: 0; }
+.filter-chip svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.table-foot { margin: 0; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 13px; color: var(--slate); }
+.data-table .empty-state { border: 0; border-radius: 0; background: transparent; }
+.data-table .empty-state .btn { margin-top: 12px; }
+
+/* Cells: 8px vertical padding, 16px at the table's edges and 6 + 6 = 12px
+   between columns, 1px row separators. Type stays at 13.5px. */
+/* `.repo-table` is the same table as the admin one, under a name that is
+   not about admin: the repository activity on the team page (#58). It is
+   not called `.data-table` because #97 took that name for the admin
+   dashboard's container div, which wraps a toolbar, a table and a footer —
+   a different thing at a different level. */
+.admin-table-wrap, .repo-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 24px; }
+.admin-table, .repo-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--paper);
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.admin-table th, .admin-table td,
+.repo-table th, .repo-table td { padding: 8px 6px; vertical-align: top; border-bottom: 1px solid var(--line); }
+.admin-table :is(th, td):first-child,
+.repo-table :is(th, td):first-child { padding-left: 16px; }
+.admin-table :is(th, td):last-child,
+.repo-table :is(th, td):last-child { padding-right: 16px; }
+.admin-table thead th,
+.repo-table thead th { background: var(--canvas); color: var(--slate); font-weight: 500; }
+.admin-table th, .repo-table th { font-weight: 500; }
+.admin-table tbody tr:last-child > *,
+.repo-table tbody tr:last-child > * { border-bottom: 0; }
+
+/* Numbers read better right-aligned, but the member column must not be. */
+.repo-table td + td, .repo-table th + th { text-align: right; }
+.repo-table .tag { margin-left: 8px; }
+.repo-table .sub { font-size: 12.5px; color: var(--slate); margin-top: 3px; }
+/* #97 turned the admin tables into cards at phone width. This one has four
+   short columns and keeps the simpler answer: scroll it inside its wrap. */
+@media (max-width: 620px) {
+  .repo-table { min-width: 540px; }
+}
 .admin-table .pill { margin-left: 0; }
+.admin-table .desc { color: var(--slate); }
+.admin-table .numeric { text-align: right; }
+
+.teams-table { table-layout: fixed; }
+.teams-table .col-team { width: 28%; }
+.teams-table .col-seats { width: 136px; }
+.teams-table .col-status { width: 96px; }
+.teams-table .col-next { width: 140px; }
+/* The header sticks under the 60px top bar, above the scrolling cells. */
+.teams-table thead th { position: sticky; top: 60px; z-index: 1; }
+.teams-table tbody th { font-weight: 500; }
+/* Members is the one column that wraps; every other cell is one line. */
+.teams-table :is(.cell-team, .cell-seats, .cell-status, .cell-next) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.admin-table a { text-decoration: none; padding-block: 2px; }
+.admin-table a:hover,
+.admin-table a:focus-visible,
+.teams-table tbody tr:hover .cell-team a { text-decoration: underline; text-underline-offset: 3px; }
+/* Row hover: a light tint plus an edge. The tint is mixed light enough that
+   links on it keep their contrast. */
+.teams-table tbody tr:is(:hover, :focus-within) > * { background: color-mix(in srgb, var(--canvas) 40%, var(--paper)); }
+.teams-table tbody tr:is(:hover, :focus-within) > :first-child { box-shadow: inset 2px 0 0 var(--open); }
+
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  margin: -2px -4px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+}
+.sort-button:hover, th[aria-sort] .sort-button { color: var(--ink); }
+.sort-button:focus-visible { outline: 2px solid var(--open); outline-offset: 0; }
+.numeric .sort-button { flex-direction: row-reverse; }
+.sort-icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.sort-icon.on { opacity: 1; }
+.sort-button:is(:hover, :focus-visible) .sort-icon:not(.on) { opacity: 0.6; }
+
+/* Each link is a 24px-tall target (WCAG 2.2), so wrapped lines need no gap. */
+.member-list { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.member-list li { display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
+.teams-table .member-list li + li { margin-top: 0; }
+.member-list a { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.member-role {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--canvas);
+  color: var(--slate);
+  font-size: 12.5px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+/* Seats filled: a short bar, the number right beside it. */
+.seat-fill { display: inline-flex; align-items: center; gap: 8px; vertical-align: top; }
+.seat-fill-bar { flex: none; width: 44px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.seat-fill-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--open); }
+.seat-fill-bar.full > span { background: var(--slate); }
+.seat-fill-count { min-width: 3.6em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Status: colour is not the only signal. Open seats are a ring, a full team
+   a filled disc, and the text is --ink/--slate rather than --open on
+   --open-bg (3.9:1). */
+.admin-table .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 18px; vertical-align: top; }
+.admin-table .pill::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; }
+.admin-table .pill.good { color: var(--ink); background: var(--open-bg); box-shadow: inset 0 0 0 1px var(--open-line); }
+.admin-table .pill.good::before { border: 1.5px solid var(--open); }
+.admin-table .pill.quiet { color: var(--slate); }
+.admin-table .pill.quiet::before { background: var(--slate); }
+
 .admin-list { list-style: none; padding: 0; margin: 0; }
 .admin-list li + li { margin-top: 10px; }
 .card > .admin-list { margin-top: 12px; }
 .admin-secondary { display: block; margin-top: 3px; font-weight: 400; font-size: 12.5px; color: var(--slate); }
 .admin-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-@media (max-width: 620px) {
-  .admin-summary { grid-template-columns: 1fr; gap: 8px; }
-  .admin-table { min-width: 540px; }
+
+/* Phone width: each row becomes a card (Vercel's project list is the
+   model). It is the same <table>, restyled; nothing scrolls sideways. */
+@media (max-width: 760px) {
+  .admin-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: auto; }
+  .admin-summary > div { flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 12px; }
+  .admin-summary dt { font-size: 13px; line-height: 1.3; }
+
+  .table-toolbar { padding: 10px 12px; gap: 8px 12px; }
+  /* Two controls side by side down to ~480px, then one per line. */
+  .table-control { flex: 1 1 220px; }
+  .table-control label { flex: none; min-width: 52px; }
+  .table-control select { flex: 1; min-height: 36px; }
+
+  .admin-table-wrap { overflow-x: visible; }
+  .admin-table,
+  .admin-table tbody,
+  .admin-table tr,
+  .admin-table th,
+  .admin-table td { display: block; }
+  /* Column headers stay for screen readers. Keyboard focus on a sort
+     button shows them as a row of sort controls. */
+  .admin-table thead:not(:focus-within) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+  }
+  .admin-table thead:focus-within { display: block; }
+  .admin-table thead tr { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 8px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
+  .admin-table thead th { position: static; padding: 0; border: 0; background: none; }
+  .admin-table tbody tr { padding: 12px; border-bottom: 1px solid var(--line); }
+  .admin-table tbody tr:last-child { border-bottom: 0; }
+  .admin-table tbody :is(th, td) { padding: 0; border: 0; }
+  .admin-table tbody :is(th, td):is(:first-child, :last-child) { padding: 0; }
+  .admin-table td[data-label] { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  .admin-table td[data-label]::before { content: attr(data-label); content: attr(data-label) / ''; color: var(--slate); }
+
+  .teams-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .teams-table tbody :is(.cell-team, .cell-seats, .cell-status, .cell-next) { white-space: normal; overflow: visible; }
+  .teams-table .cell-team { font-size: 15px; font-weight: 600; line-height: 22px; overflow-wrap: anywhere; }
+  .teams-table .cell-status { grid-column: 2; grid-row: 1; }
+  .teams-table :is(.cell-members, .cell-seats, .cell-next) { grid-column: 1 / -1; }
+  .teams-table .member-list a { white-space: normal; overflow-wrap: anywhere; }
+  .teams-table tbody tr:is(:hover, :focus-within) > :first-child { box-shadow: none; }
+  .teams-table tbody tr:is(:hover, :focus-within) { box-shadow: inset 2px 0 0 var(--open); background: color-mix(in srgb, var(--canvas) 40%, var(--paper)); }
+
+  .unplaced-table tbody tr { display: grid; gap: 6px; }
 }
 
+/* ---------- cards ---------- */
 .card {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -607,6 +857,8 @@ button:disabled { opacity: 0.45; cursor: default; }
 }
 .empty-title { font-size: 15px; font-weight: 500; color: var(--ink); margin: 0 0 4px; }
 .empty-state p { margin: 0; font-size: 13.5px; color: var(--slate); }
+/* Those paragraphs have no margin, so a button under one needs its own. */
+.empty-state .empty-action { margin-top: 12px; }
 
 /* ---------- login hero ---------- */
 .hero { padding: 40px 0 8px; max-width: 640px; }
@@ -832,6 +1084,9 @@ button:disabled { opacity: 0.45; cursor: default; }
   gap: 10px;
   flex-wrap: wrap;
 }
+/* The Team page puts this right under .card .desc, which has no bottom
+   margin; a bordered button needs the room a line of text didn't. */
+.hint.edit-project { margin-top: 12px; }
 
 /* ---------- join request (issue #32) ---------- */
 .hint.blocked { margin: 8px 0 0; font-size: 12.5px; color: var(--mute); }
@@ -1006,7 +1261,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .btn.small { padding: 5px 10px; font-size: 12.5px; }
 .fit-note { font-size: 12px; color: var(--mute); }
 
-/* Walkthrough's last step: join a team or start one. */
+/* Walkthrough's first screen: create a team or join one (#52). */
 .tour-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
 .tour-choice {
   display: flex;
@@ -1028,3 +1283,220 @@ button:disabled { opacity: 0.45; cursor: default; }
 @media (max-width: 620px) {
   .tour-choices { grid-template-columns: 1fr; }
 }
+
+/* ---------- adviser panel (issue #53) ---------- */
+/* The adviser row is not a roster row: it has three columns, not the four
+   .row lays out for members, and no availability or role to show. */
+.row.adviser { grid-template-columns: 44px 1fr auto; }
+
+.adviser-search { margin-top: 14px; }
+.adviser-search label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 5px; }
+.adviser-search input {
+  width: 100%;
+  font-family: inherit;
+  font-size: 14px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.adviser-search input:focus-visible { outline: 2px solid var(--open-line); outline-offset: 1px; }
+.adviser-search .hint,
+.adviser-search .state { margin: 7px 2px 0; font-size: 12.5px; }
+
+.adviser-results { list-style: none; margin: 10px 0 0; padding: 0; }
+.adviser-results li {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--line);
+}
+.adviser-results li:last-child { border-bottom: 0; }
+.adviser-results li > span { display: flex; flex-direction: column; min-width: 0; }
+.adviser-results .nm { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+.adviser-results .sub { font-size: 12.5px; color: var(--slate); overflow-wrap: anywhere; }
+.adviser-results button { padding: 6px 12px; font-size: 13px; border-radius: 6px; }
+
+/* ---------- adviser expertise and capacity (#60) ---------- */
+/* The areas an adviser advises in, under their name in search results. The
+   ones this project asks for are picked out — that highlight is the whole
+   point of showing them, so it has to survive a grey-on-grey theme: it takes
+   a border and a weight change as well as the colour. */
+.adviser-results .areas { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.adviser-results .area {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--slate);
+  white-space: nowrap;
+}
+.adviser-results .area.match {
+  border-color: var(--open-line);
+  background: var(--open-bg);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* Still legible, still invitable-looking enough to read as "this person, but
+   not now" rather than as an error. */
+.adviser-results li.is-full .nm,
+.adviser-results li.is-full .sub { opacity: 0.72; }
+.adviser-results li.is-full .tag { margin-left: 7px; }
+
+/* The Profile card. `row-inline` keeps the number and its Save button on one
+   line without the number stretching to fill the card. */
+.advising .field { margin-top: 16px; }
+.advising .row-inline { display: flex; align-items: center; gap: 8px; }
+.advising .row-inline input { width: 7.5em; }
+.advising .lbl { font-weight: 500; margin: 0 0 2px; }
+
+/* ---------- weekly check-ins (#55) ---------- */
+.check-ins .check-in-form { margin: 14px 0 6px; }
+.check-ins .field label .sub { font-weight: 400; color: var(--mute); }
+.check-in-week { margin-top: 18px; }
+.check-in-week h3 { font-size: 14px; margin: 0 0 8px; }
+.check-in-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.check-in { border: 1px solid var(--line, rgba(127, 127, 127, 0.25)); border-radius: 8px; padding: 10px 12px; }
+.check-in .nm { font-weight: 600; margin-bottom: 4px; }
+.check-in dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0; font-size: 13.5px; }
+.check-in dt { color: var(--mute); }
+.check-in dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A blocker is the one thing the adviser should not miss. */
+.check-in.blocked { border-color: var(--warn); background: var(--warn-bg); border-left-width: 4px; }
+.check-in .blocker-text { color: var(--warn); font-weight: 500; }
+.tag.blocker { margin-left: 7px; padding: 1px 6px; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.03em; background: var(--warn); color: var(--warn-bg); }
+.check-in-week .missing { font-size: 13px; color: var(--mute); margin: 8px 0 0; }
+@media (max-width: 520px) {
+  .check-in dl { grid-template-columns: 1fr; }
+  .check-in dt { margin-top: 4px; }
+}
+
+/* --- Deliverables (#57) ---------------------------------------------------
+   Every status reads as words; tone is a second signal, never the only one.
+   Submitted gets its own outlined tone so it can't be mistaken for Not
+   submitted's quiet grey. Built from existing tokens, so both themes follow. */
+.pill.info { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.deliverables .deliverable { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+.deliverable-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.deliverable-head h3 { margin: 0; font-size: 15px; }
+.deliverable-form { margin-top: 12px; }
+.deliverable-mode { border: 0; padding: 0; margin: 0 0 10px; display: flex; gap: 16px; }
+.deliverable-mode label { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; min-height: 24px; }
+/* The app's own colour for checked controls, as .switch and .suggestion use,
+   rather than the browser's blue. */
+.deliverable-mode input { accent-color: var(--open); margin: 0; }
+/* The browser draws the file input's "Choose File" button itself and ignores
+   the theme, so in dark mode it stayed light grey on a dark card. Styled like
+   .btn.ghost from the same tokens so it follows both themes. */
+.deliverable-form input[type='file']::file-selector-button {
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  margin-right: 10px;
+  padding: 6px 12px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.deliverable-form input[type='file']::file-selector-button:hover { border-color: var(--slate); }
+.deliverable-versions h4,
+.deliverable-thread h4 { margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--slate); }
+.deliverable-versions ol,
+.thread { list-style: none; margin: 0; padding: 0; }
+.deliverable-version { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.deliverable-version:last-child { border-bottom: 0; }
+.deliverable-version .version-number { font-weight: 600; min-width: 72px; }
+.deliverable-version .version-what { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.deliverable-version .version-tags { display: inline-flex; gap: 6px; }
+.deliverable-version .sub,
+.thread .sub { font-size: 12.5px; color: var(--mute); }
+/* Downloads are real links (signed URL minted up front), so they take the
+   app's AA link colour from the global a rule. The padding keeps a 24px
+   target (WCAG 2.2) on a name that reads as text. */
+.download-link { display: inline-block; padding: 2px 0; overflow-wrap: anywhere; }
+/* The adviser's review of the newest version. */
+.review-panel { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); }
+.review-panel h4 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--slate); }
+.review-panel .field { margin-bottom: 10px; }
+.review-panel textarea { min-height: 60px; }
+.thread li { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.thread-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.thread-body { margin: 4px 0 0; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-reply { margin-top: 12px; }
+/* "Hand it in" under a deadline that takes a deliverable (#57), on
+   Announcements and in the banner: a real button, kept to its own width. */
+.hand-it-in { align-self: flex-start; margin-top: 8px; }
+/* Where "Hand it in" lands: clear of the 60px sticky top bar. */
+.deliverables .deliverable { scroll-margin-top: 76px; }
+.deliverable-head h3:focus { outline: none; }
+.deliverable-head h3:focus-visible { outline: 2px solid var(--open); outline-offset: 2px; border-radius: 4px; }
+
+/* ---------- adviser dashboard (#56) ---------- */
+.advising-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.advising-card { display: block; height: 100%; margin-bottom: 0; color: inherit; text-decoration: none; }
+.advising-card:hover, .advising-card:focus-visible { border-color: var(--slate); }
+.advising-card.flagged { border-color: color-mix(in srgb, var(--danger) 45%, var(--line)); }
+.advising-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.advising-head h2 { overflow-wrap: anywhere; }
+.advising-head .pill { flex: none; }
+.attention-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.attention-list li { font-size: 12.5px; padding: 3px 8px; border-radius: 6px; color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); }
+.advising-stats { margin: 16px 0 0; gap: 14px 26px; }
+.advising-stats dt { font-size: 11.5px; color: var(--mute); margin-bottom: 2px; }
+.advising-stats dd { margin: 0; font-size: 14px; color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.advising-stats dd .pill { margin-left: 6px; vertical-align: 1px; }
+.advising-due { font-weight: 400; color: var(--slate); }
+.advised-back { display: inline-block; margin-bottom: 14px; font-size: 13.5px; }
+@media (max-width: 760px) {
+  .advising-list { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- semesters (issue #61) ---------- */
+/* The admin's Semester panel: the current one on a card, with Close beside it. */
+.semester-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.semester-name { margin: 0; font-size: 16px; font-weight: 600; }
+.semester-gap { margin: 0 0 12px; }
+
+/* The Close dialog reuses the walkthrough's backdrop and card. Three numbered
+   steps, so the export comes visibly before the confirmation. */
+.semester-dialog h2 { margin-top: 0; }
+.semester-steps { margin: 14px 0 0; padding-left: 20px; display: grid; gap: 16px; }
+.semester-steps h3 { margin: 0; font-size: 14.5px; font-weight: 600; }
+.semester-steps .desc { margin: 4px 0 10px; }
+.semester-impact { margin: 6px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--slate); line-height: 1.6; }
+.semester-dialog .tour-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; flex-wrap: wrap; }
+
+/* Start the next semester. The two dates sit side by side until a phone. */
+.semester-form { display: grid; gap: 4px; }
+.semester-form h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+.semester-form .btn { justify-self: start; margin-top: 6px; }
+.semester-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 620px) {
+  .semester-dates { grid-template-columns: 1fr; }
+}
+
+/* Past semesters: read-only cards, one per semester, a row per team. The
+   Show button sits at the end of the row, and wraps under it on a phone. */
+.past-semester + .past-semester { margin-top: 12px; }
+.past-semester h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.past-team-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.past-team-head .btn { margin-left: auto; }
+.past-team-title { font-weight: 600; }
+.past-team-detail { margin: 10px 0 4px; padding-left: 12px; border-left: 2px solid var(--line); }
+.past-team-detail h4 { margin: 12px 0 4px; font-size: 13px; font-weight: 600; }
+.past-comments { margin: 4px 0 0; padding-left: 18px; font-size: 13px; color: var(--slate); }
+/* Reopen sits between the "no semester is open" line and the new-semester
+   form; .hint already lays its sentence and buttons out in a wrapping row. */
+.semester-reopen { margin: 0 0 14px; }

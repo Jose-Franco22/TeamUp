@@ -16,6 +16,12 @@ import { Empty, ErrorState, Loading } from '../components/States';
 import Avatar from '../components/Avatar';
 import StatusPill from '../components/StatusPill';
 import { TeamChecklist } from '../components/NextSteps';
+import AdviserPanel from '../components/AdviserPanel';
+import AdvisedTeams from '../components/AdvisedTeams';
+import CheckIns from '../components/CheckIns';
+import Deliverables from '../components/Deliverables';
+import RepoActivity from '../components/RepoActivity';
+import PastSemesters from '../components/PastSemesters';
 
 export default function Team() {
   const { data, loading, error, reload, setData } = useAsync(getMyTeam, []);
@@ -128,6 +134,13 @@ export default function Team() {
             </p>
           )}
         </Empty>
+        {/* An adviser holds no seat, so most of them have no team of their
+            own and land here (#54). The teams they advise still belong on
+            this page — it is where "my teams" lives. */}
+        <AdvisedTeams />
+        {/* #61: a student's team from a closed semester, and the teams an
+            adviser advised, read-only. Nothing renders until there is one. */}
+        <PastSemesters />
       </>
     );
   }
@@ -200,9 +213,15 @@ export default function Team() {
         <p className="desc">{data.description}</p>
 
         {isOwner && (
-          <p className="hint">
-            <Link to={`/projects/${data.id}/edit`}>Edit this project</Link> — description, team size
-            target, or the roles you're recruiting for.
+          <p className="hint edit-project">
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => navigate(`/projects/${data.id}/edit`)}
+            >
+              Edit project
+            </button>
+            Change the description, team size target, or the roles you're recruiting for.
           </p>
         )}
 
@@ -226,9 +245,28 @@ export default function Team() {
         </div>
       </section>
 
+      {/* Above the roster, and not in it: an adviser holds no seat (issue
+          #53), so listing them among the members would imply they do. */}
+      <AdviserPanel projectId={data.id} isOwner={isOwner} rolesNeeded={data.roles_needed} />
+
       {/* The checklist is for complete teams (issue #30); set_next_step_done()
           refuses a team that's still forming. */}
       {data.status === 'full' && <TeamChecklist teamId={data.team_id} />}
+
+      {/* Weekly check-ins (#55), once the team is formed — the same moment
+          the database starts accepting them (42_check_ins.sql). */}
+      {data.formed_at && (
+        <CheckIns
+          projectId={data.id}
+          members={data.members}
+          formedAt={data.formed_at}
+          viewerId={user?.id}
+        />
+      )}
+      {/* Not gated on the team being full, unlike the checklist: any member
+          can hand in a deliverable (issue #57), and a proposal can be due
+          before the roster fills. Renders nothing until a milestone needs one. */}
+      <Deliverables projectId={data.id} />
 
       <div className="rows">
         <div className="row hd">
@@ -333,6 +371,17 @@ export default function Team() {
         </p>
       )}
 
+      {/* Below the roster, because it is about the work rather than the
+          people, and above the danger zone, because leaving or deleting the
+          team is the last thing on the page (#58). */}
+      <RepoActivity
+        projectId={data.id}
+        isOwner={isOwner}
+        members={data.members}
+        repo={data.github_repo ?? ''}
+        viewerId={user?.id}
+      />
+
       {!isOwner && (
         <section className="card danger-zone">
           <h2>Leave this team</h2>
@@ -412,6 +461,11 @@ export default function Team() {
           </div>
         </section>
       )}
+
+      {/* Below the viewer's own team, and separate from it: advising is not
+          membership, and somebody can do both at once (#54). */}
+      <AdvisedTeams />
+      <PastSemesters />
     </>
   );
 }

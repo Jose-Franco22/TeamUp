@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getCurrentUser, removeSkill, setEmailNotifications, updateCurrentUser } from '../api/client';
+import { getCurrentUser, removeSkill, setAdviserDigest, setEmailNotifications, updateCurrentUser } from '../api/client';
 import {
   AVAILABILITY_MAX,
   AVAILABILITY_MIN,
@@ -13,6 +13,7 @@ import { ErrorState, Loading } from '../components/States';
 import Avatar from '../components/Avatar';
 import ResumeImport from '../components/ResumeImport';
 import SkillPicker from '../components/SkillPicker';
+import AdvisingCard from '../components/AdvisingCard';
 
 export default function Profile() {
   const { data, loading, error, reload, setData } = useAsync(getCurrentUser, []);
@@ -197,6 +198,23 @@ export default function Profile() {
         />
       )}
 
+      {/* This switch is shown to everyone on purpose (#87), and the sentence
+          that used to justify it — "anyone can be asked to advise a team" —
+          stopped being true when #99 made advising faculty-only. What is
+          still true is that the digest only reaches people who advise at
+          least one team, so the switch is harmless rather than wrong for a
+          student. Narrowing it to faculty is #59's call and would want its
+          own change; the card below is the one that needed the gate, because
+          its fields do nothing at all for a non-faculty account. */}
+      <DigestPreference
+        enabled={data.adviser_digest !== false}
+        onSaved={(on) => setData({ ...data, adviser_digest: on })}
+      />
+
+      {/* Issue #60. Renders nothing unless the account is CS faculty, which
+          only the server can answer — see AdvisingCard. */}
+      <AdvisingCard />
+
       {!data.is_admin && <section className="card">
         <h2>Skills</h2>
         <p className="desc">
@@ -266,6 +284,44 @@ function EmailPreference({ enabled, onSaved }) {
         Email me about join requests, answers to my requests, and when my team is complete
       </label>
       <p className="hint">Deadline reminders and announcements from your instructor are always emailed.</p>
+      {error && <p className="inline-error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
+// Issue #59: the Monday digest of the teams someone advises. Saves as soon
+// as it's flipped, like EmailPreference, and puts the box back on failure.
+function DigestPreference({ enabled, onSaved }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function toggle(e) {
+    const next = e.target.checked;
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await setAdviserDigest(next));
+    } catch (err) {
+      setError(err.message || 'Could not save your digest setting. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>Adviser digest</h2>
+      <p className="desc">
+        Sent to your UTRGV address every Monday at 8:00 AM Central, only while you advise at least one team.
+      </p>
+      <label className="switch">
+        <input type="checkbox" checked={enabled} disabled={saving} onChange={toggle} />
+        Email me a weekly digest of the teams I advise
+      </label>
+      <p className="hint">
+        One email per week with check-ins, blockers, deliverables waiting for review, and what’s due, for every
+        team you advise.
+      </p>
       {error && <p className="inline-error" role="alert">{error}</p>}
     </section>
   );

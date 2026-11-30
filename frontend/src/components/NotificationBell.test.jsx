@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import NotificationBell, { LINKS } from './NotificationBell';
+import NotificationBell, { LINKS, notificationText } from './NotificationBell';
 import { addMockNotification, getNotificationFeed, setSessionUserId } from '../api/client';
 import { notifications } from '../api/mockData';
 
@@ -131,6 +131,22 @@ describe('NotificationBell', () => {
   // LINKS would only compare the map with itself, and pointing
   // request_declined at /team (#34) would have passed.
   const EXPECTED_LINKS = {
+    // An invitation to advise wants an answer, and /requests is where things
+    // waiting for one live (#53). Being removed as adviser does not: they
+    // hold no seat, so there is no team page of theirs to open.
+    adviser_invited: '/requests',
+    adviser_removed: '/browse',
+    // The owner's three (#54). Their team page is where the adviser shows,
+    // and where they would invite somebody else.
+    adviser_accepted: '/team',
+    adviser_declined: '/team',
+    adviser_stepped_down: '/team',
+    deadline_reminder: '/browse',
+    // The check-in form is on the team page (#55).
+    check_in_reminder: '/team',
+    // #57: feedback to the team, submissions to the adviser — both on /team.
+    deliverable_feedback: '/team',
+    deliverable_submitted: '/team',
     join_request: '/requests',
     member_left: '/team',
     member_removed: '/browse',
@@ -142,6 +158,20 @@ describe('NotificationBell', () => {
 
   test('every kind in LINKS has an expected page here', () => {
     expect(Object.keys(EXPECTED_LINKS).sort()).toEqual(Object.keys(LINKS).sort());
+  });
+
+  // Without its own case it would fall through to "Something changed on…",
+  // which tells an adviser nothing about there being work to look at.
+  test('a deliverable_submitted notification says who submitted for which project', () => {
+    expect(
+      notificationText({ kind: 'deliverable_submitted', actor_name: 'Rita Cano', project_title: 'Campus parking tracker' })
+    ).toBe('Rita Cano submitted a deliverable for “Campus parking tracker”');
+  });
+
+  test('a deliverable_feedback notification tells the team who responded, and on which project', () => {
+    expect(
+      notificationText({ kind: 'deliverable_feedback', actor_name: 'Dana Kim', project_title: 'Campus parking tracker' })
+    ).toBe('Dana Kim left feedback on a deliverable for “Campus parking tracker”');
   });
 
   // Starts somewhere no kind links to, so landing on /browse is a real move.
@@ -231,5 +261,90 @@ describe('a deleted project', () => {
     await user.click(screen.getByRole('button', { name: /^Notifications/ }));
     await user.click(await screen.findByText(/was removed, so your request/));
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/browse'));
+  });
+});
+
+// --- deadline reminders (issue #43) ----------------------------------------
+//
+// Written hourly by supabase/37_deadline_reminders.sql for students who
+// aren't on a full team. Like every kind, they arrive in the bell.
+
+describe('a deadline reminder', () => {
+  const reminder = () =>
+    note({ kind: 'deadline_reminder', project_id: null, actor_id: null, project_title: null });
+
+  test('says the deadline is coming up, without naming a project', async () => {
+    renderBell([reminder()]);
+    expect(await screen.findByTestId('bell-badge')).toHaveTextContent('1');
+    await userEvent.click(bell());
+    expect(
+      screen.getByText(
+        "The team formation deadline is coming up and you're not on a full team yet — find a team before rosters lock"
+      )
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/a project/)).not.toBeInTheDocument();
+  });
+
+  test('opens Browse, to find a team', async () => {
+    const user = userEvent.setup();
+    renderBell([reminder()]);
+    await screen.findByTestId('bell-badge');
+    await user.click(bell());
+    await user.click(await screen.findByText(/formation deadline is coming up/));
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/browse'));
+  });
+
+  test('arrives live, like any other notification', async () => {
+    renderBell();
+    await waitFor(() => expect(bell()).toHaveAccessibleName('Notifications'));
+    act(() => addMockNotification(reminder()));
+    expect(await screen.findByTestId('bell-badge')).toHaveTextContent('1');
+  });
+});
+
+// --- advising (#53, #54) ---------------------------------------------------
+// Five kinds between the two stories, and the thing worth asserting is that
+// none of them reads like a join request. "Ada asked you" has to mean
+// something different here, and the two that leave a project without an
+// adviser have to say what the owner can do next.
+describe('the adviser kinds', () => {
+  const adviserNote = (kind) =>
+    note({ kind, actor_name: 'Ada Adviser', project_title: 'Campus parking tracker' });
+
+  async function textOf(kind) {
+    renderBell([adviserNote(kind)]);
+    expect(await screen.findByTestId('bell-badge')).toHaveTextContent('1');
+    await userEvent.click(bell());
+    return screen.getByRole('region', { name: 'Notifications' }).textContent;
+  }
+
+  test('an invitation says it is to advise, not to join', async () => {
+    const text = await textOf('adviser_invited');
+    expect(text).toContain('asked you to advise');
+    expect(text).toContain('not a seat on it');
+    expect(text).not.toContain('asked to join');
+  });
+
+  test('an acceptance names who is now advising', async () => {
+    expect(await textOf('adviser_accepted')).toContain('accepted and is now advising');
+  });
+
+  test('a decline tells the owner they can ask someone else', async () => {
+    const text = await textOf('adviser_declined');
+    expect(text).toContain('turned down advising');
+    expect(text).toContain('you can ask someone else');
+  });
+
+  test('and so does a stepping-down, which leaves the same gap', async () => {
+    const text = await textOf('adviser_stepped_down');
+    expect(text).toContain('stepped down as adviser');
+    expect(text).toContain('you can ask someone else');
+  });
+
+  // The adviser's own side: being dropped is not phrased as a refusal.
+  test('being removed does not read as having declined', async () => {
+    const text = await textOf('adviser_removed');
+    expect(text).toContain('no longer the adviser');
+    expect(text).not.toMatch(/declin|turned down/i);
   });
 });

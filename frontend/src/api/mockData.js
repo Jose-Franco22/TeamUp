@@ -5,6 +5,8 @@
 // only thing that changes is the fetch in client.js — no component has to
 // be touched, because the shapes already match.
 
+import { addWeeks, weekStart } from '../lib/checkIns.js';
+
 // --- ROLES -------------------------------------------------------------
 // roles: id, name, sort_order
 //
@@ -51,6 +53,13 @@ const skillById = Object.fromEntries(skills.map((s) => [s.id, s]));
 
 // --- USERS -------------------------------------------------------------
 // users: id, email, name, bio, availability_hours, github_url
+// is_faculty stands in for public.faculty_directory (44_faculty_advisers.sql):
+// only these accounts can be asked to advise. It is not a users column.
+//
+// advising_available and advising_max_teams ARE columns
+// (48_adviser_expertise.sql, issue #60). Available is on by default and the
+// maximum is null for "none set", which matches the database's defaults, so
+// nothing in mock mode has to list them to behave like a real account.
 export const users = [
   {
     id: 'u-adan',
@@ -85,10 +94,14 @@ export const users = [
     github_url: 'https://github.com/acovarrubias',
   },
   { id: 'u-maria', email: 'mreyna01@utrgv.edu', name: 'Maria Reyna', bio: '', availability_hours: 16, github_url: '' },
-  { id: 'u-luis', email: 'ltrevino01@utrgv.edu', name: 'Luis Trevino', bio: '', availability_hours: 15, github_url: '' },
-  { id: 'u-dana', email: 'dkim01@utrgv.edu', name: 'Dana Kim', bio: '', availability_hours: 14, github_url: '' },
-  { id: 'u-priya', email: 'pvale01@utrgv.edu', name: 'Priya Vale', bio: '', availability_hours: 10, github_url: '' },
-  { id: 'u-omar', email: 'omolina01@utrgv.edu', name: 'Omar Molina', bio: '', availability_hours: 12, github_url: '' },
+  { id: 'u-luis', email: 'ltrevino01@utrgv.edu', name: 'Luis Trevino', bio: '', availability_hours: 15, github_url: '', is_faculty: true },
+  // Dana advises the parking project (ar-1) and will take two teams, so the
+  // panel has a "1 of 2 spots open" to show. Omar's maximum is one and he is
+  // not advising anything, so raising his to the cap or filling it are both
+  // one step away in the demo.
+  { id: 'u-dana', email: 'dkim01@utrgv.edu', name: 'Dana Kim', bio: '', availability_hours: 14, github_url: '', is_faculty: true, advising_max_teams: 2 },
+  { id: 'u-priya', email: 'pvale01@utrgv.edu', name: 'Priya Vale', bio: '', availability_hours: 10, github_url: '', is_faculty: true },
+  { id: 'u-omar', email: 'omolina01@utrgv.edu', name: 'Omar Molina', bio: '', availability_hours: 12, github_url: '', is_faculty: true, advising_max_teams: 1 },
   { id: 'u-rita', email: 'rcano01@utrgv.edu', name: 'Rita Cano', bio: '', availability_hours: 6, github_url: '' },
   // Unteamed students. Eight of the ten accounts above are already seated
   // on a fixture team, which is correct data but made the app look broken
@@ -96,12 +109,18 @@ export const users = [
   // reads "Already on a team." These exist so there's a pool of people who
   // can actually send a request. Keep several of them free — see the
   // invariant on teamMembers below.
-  { id: 'u-sofia', email: 'sgarza02@utrgv.edu', name: 'Sofia Garza', bio: 'Frontend, a lot of CSS. Want a project people outside class will use.', availability_hours: 14, github_url: '' },
+  { id: 'u-sofia', email: 'sgarza02@utrgv.edu', name: 'Sofia Garza', bio: 'Frontend, a lot of CSS. Want a project people outside class will use.', availability_hours: 14, github_url: '', is_faculty: true },
   { id: 'u-marcus', email: 'mhall01@utrgv.edu', name: 'Marcus Hall', bio: 'Backend and APIs. Happy to own deployment too.', availability_hours: 11, github_url: '' },
   { id: 'u-ana', email: 'avillarreal01@utrgv.edu', name: 'Ana Villarreal', bio: 'Data and notebooks. Looking for something with messy real data.', availability_hours: 9, github_url: '' },
   { id: 'u-derek', email: 'dcho01@utrgv.edu', name: 'Derek Cho', bio: 'I like testing and keeping a project organized.', availability_hours: 8, github_url: '' },
-  { id: 'u-instructor', email: 'instructor@utrgv.edu', name: 'Course Instructor', bio: '', availability_hours: 0, github_url: '', is_admin: true },
-].map((u) => ({ is_admin: false, ...u }));
+  { id: 'u-instructor', email: 'instructor@utrgv.edu', name: 'Course Instructor', bio: '', availability_hours: 0, github_url: '', is_admin: true, is_faculty: true },
+].map((u) => ({
+  is_admin: false,
+  is_faculty: false,
+  advising_available: true,
+  advising_max_teams: null,
+  ...u,
+}));
 
 const userById = Object.fromEntries(users.map((u) => [u.id, u]));
 
@@ -184,8 +203,32 @@ export function evidenceForUser(userId) {
   );
 }
 
+// --- SEMESTERS (#61) ---------------------------------------------------
+// semesters: id, name, starts_on, ends_on, closed_at, closed_by. See
+// supabase/50_semesters.sql. The current semester is the one not closed —
+// the database generates is_current from closed_at, and so does
+// currentSemester() here. Every seeded project, milestone, announcement and
+// next step is in Fall 2026, as the migration's backfill puts the live rows.
+export const FIRST_SEMESTER_ID = 'sem-fall-2026';
+export const semesters = [
+  {
+    id: FIRST_SEMESTER_ID, name: 'Fall 2026', starts_on: '2026-08-24', ends_on: '2026-12-12',
+    created_at: '2026-08-01T00:00:00Z', closed_at: null, closed_by: null,
+  },
+];
+
+// public.current_semester_id(): the one rule for "current". Null between
+// closing one semester and starting the next.
+export function currentSemester() {
+  return semesters.find((s) => !s.closed_at) ?? null;
+}
+export function currentSemesterId() {
+  return currentSemester()?.id ?? null;
+}
+
 // --- PROJECTS ----------------------------------------------------------
-// projects: id, creator_id, title, description, team_size_target, status
+// projects: id, creator_id, title, description, team_size_target, status,
+// semester_id
 export const projects = [
   {
     id: 'p-parking',
@@ -195,6 +238,11 @@ export const projects = [
       'Live lot occupancy estimated from existing camera feeds, with a map of where spaces are opening up.',
     team_size_target: 4,
     status: 'open',
+    // The one project with a repository linked (#58). Every other project
+    // reads as unlinked, which is the state most of them are in all
+    // semester and the one the owner's form has to handle.
+    github_repo: 'https://github.com/Jose-Franco22/TeamUp',
+    semester_id: FIRST_SEMESTER_ID,
   },
   {
     id: 'p-degree',
@@ -204,6 +252,7 @@ export const projects = [
       'Constraint solver that generates a valid path to graduation from prerequisites and offering patterns.',
     team_size_target: 3,
     status: 'open',
+    semester_id: FIRST_SEMESTER_ID,
   },
   {
     id: 'p-scam',
@@ -213,6 +262,7 @@ export const projects = [
       'Classifier for fraudulent SMS with an explanation of which signals fired, aimed at first-time job seekers.',
     team_size_target: 4,
     status: 'open',
+    semester_id: FIRST_SEMESTER_ID,
   },
   {
     id: 'p-lab',
@@ -226,6 +276,7 @@ export const projects = [
     // members rather than backfilling with invented people.
     team_size_target: 2,
     status: 'full',
+    semester_id: FIRST_SEMESTER_ID,
   },
 ];
 
@@ -266,21 +317,67 @@ export const projectRolesNeeded = [
 // them is accepted. The fixtures below must never contradict this: no
 // user_id here should also appear on a 'pending' row in joinRequests.
 export const teams = [
-  { id: 't-parking', project_id: 'p-parking', formed_at: null },
-  { id: 't-degree', project_id: 'p-degree', formed_at: null },
-  { id: 't-scam', project_id: 'p-scam', formed_at: null },
-  { id: 't-lab', project_id: 'p-lab', formed_at: '2026-10-14T16:00:00Z' },
+  // first_formed_at: set the first time a team fills and never cleared (49_).
+  { id: 't-parking', project_id: 'p-parking', formed_at: null, first_formed_at: null },
+  { id: 't-degree', project_id: 'p-degree', formed_at: null, first_formed_at: null },
+  { id: 't-scam', project_id: 'p-scam', formed_at: null, first_formed_at: null },
+  { id: 't-lab', project_id: 'p-lab', formed_at: '2026-10-14T16:00:00Z', first_formed_at: '2026-10-14T16:00:00Z' },
 ];
 
+// --- REPO_ACTIVITY -----------------------------------------------------
+// repo_activity: project_id, repo, contributors, last_commit_at,
+// window_days, fetched_at, error (issue #58).
+//
+// One row, on the one project with a repository linked. Its three
+// contributors are each a case the page has to draw differently:
+//
+//   - nguerra matches Nicolas's profile github_url, so his commits land on
+//     his roster row;
+//   - Jose is on this team and has a profile link, but nothing in the
+//     window, so he reads as a zero rather than as missing;
+//   - dependabot[bot] and the login-less commit match nobody, so they show
+//     below the roster as unlinked contributors — kept, not dropped, so the
+//     team's total matches what the repository holds.
+export const repoActivity = [
+  {
+    project_id: 'p-parking',
+    repo: 'https://github.com/Jose-Franco22/TeamUp',
+    contributors: [
+      { login: 'nguerra', name: 'Nicolas Guerra', commits: 12, pull_requests: 3, last_commit_at: '2026-11-18T22:14:00Z' },
+      { login: 'dependabot[bot]', name: null, commits: 4, pull_requests: 4, last_commit_at: '2026-11-17T06:02:00Z' },
+      // No account behind the email, which is what committing from a machine
+      // nobody configured looks like from GitHub's side.
+      { login: null, name: 'nicolas@thinkpad', commits: 2, pull_requests: 0, last_commit_at: '2026-11-16T19:40:00Z' },
+    ],
+    last_commit_at: '2026-11-18T22:14:00Z',
+    window_days: 14,
+    // Relative rather than fixed, so the demo always reads as a refresh that
+    // just happened — "updated 6 minutes ago" — instead of one from whenever
+    // these fixtures were written.
+    fetched_at: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+    error: null,
+  },
+];
+
+export const repoActivityFor = (projectId) =>
+  repoActivity.find((r) => r.project_id === projectId) ?? null;
+
+// joined_at is on every row because it is on every real row: the column has
+// a `not null default now()` in the baseline schema, and the mock's own
+// joining paths have always stamped it (createProject, respondToJoinRequest,
+// adminAssignStudent). Only the seeded rows were missing one, which showed
+// up the moment #40 put a Joined column in the roster export — blank in mock
+// mode, filled in production. Owners joined when their project was created;
+// the rest a few days later.
 export const teamMembers = [
-  { team_id: 't-parking', user_id: 'u-nicolas', role_id: 'r-backend' },
-  { team_id: 't-parking', user_id: 'u-jose', role_id: 'r-data' },
-  { team_id: 't-degree', user_id: 'u-alexis', role_id: 'r-fullstack' },
-  { team_id: 't-scam', user_id: 'u-maria', role_id: 'r-data' },
-  { team_id: 't-scam', user_id: 'u-luis', role_id: 'r-backend' },
-  { team_id: 't-scam', user_id: 'u-dana', role_id: 'r-data' },
-  { team_id: 't-lab', user_id: 'u-omar', role_id: 'r-backend' },
-  { team_id: 't-lab', user_id: 'u-priya', role_id: 'r-design' },
+  { team_id: 't-parking', user_id: 'u-nicolas', role_id: 'r-backend', joined_at: '2026-09-29T14:05:00Z' },
+  { team_id: 't-parking', user_id: 'u-jose', role_id: 'r-data', joined_at: '2026-10-03T18:20:00Z' },
+  { team_id: 't-degree', user_id: 'u-alexis', role_id: 'r-fullstack', joined_at: '2026-09-30T10:15:00Z' },
+  { team_id: 't-scam', user_id: 'u-maria', role_id: 'r-data', joined_at: '2026-10-01T09:40:00Z' },
+  { team_id: 't-scam', user_id: 'u-luis', role_id: 'r-backend', joined_at: '2026-10-06T13:00:00Z' },
+  { team_id: 't-scam', user_id: 'u-dana', role_id: 'r-data', joined_at: '2026-10-08T11:30:00Z' },
+  { team_id: 't-lab', user_id: 'u-omar', role_id: 'r-backend', joined_at: '2026-10-09T15:45:00Z' },
+  { team_id: 't-lab', user_id: 'u-priya', role_id: 'r-design', joined_at: '2026-10-14T16:00:00Z' },
 ];
 
 // --- JOIN_REQUESTS -----------------------------------------------------
@@ -304,6 +401,139 @@ export const joinRequests = [
   { id: 'jr-4', project_id: 'p-lab', user_id: 'u-adan', status: 'declined', message: null, created_at: '2026-08-26T11:00:00Z' },
 ];
 
+// --- ADVISER_REQUESTS --------------------------------------------------
+// adviser_requests: id, project_id, adviser_id, invited_by, status
+// ('pending' | 'accepted' | 'declined' | 'cancelled'), created_at,
+// responded_at. See supabase/39_project_advisers.sql.
+//
+// A project has at most one adviser and at most one unanswered invitation —
+// one row per project across 'pending' and 'accepted', which the database
+// holds with a partial unique index. Answered rows are kept, so the owner can
+// see a decline and ask again.
+//
+// AN ADVISER IS NOT A TEAM MEMBER. Nothing here appears in teamMembers, and
+// nothing here is counted by buildProject()'s member_count. The invariant on
+// teamMembers above is untouched by these rows on purpose: Dana advises the
+// parking project while sitting on the scam-detector team, which is a normal
+// state and not a conflict.
+export const adviserRequests = [
+  {
+    id: 'ar-1',
+    project_id: 'p-parking',
+    adviser_id: 'u-dana',
+    invited_by: 'u-nicolas',
+    status: 'accepted',
+    created_at: '2026-09-02T15:00:00Z',
+    responded_at: '2026-09-03T09:30:00Z',
+  },
+  // An unanswered invitation, so the pending state has something to show.
+  {
+    id: 'ar-2',
+    project_id: 'p-degree',
+    adviser_id: 'u-luis',
+    invited_by: 'u-alexis',
+    status: 'pending',
+    created_at: '2026-09-04T11:00:00Z',
+    responded_at: null,
+  },
+  // Turned down. Kept, and re-invitable: a decline is an answer, not a ban.
+  {
+    id: 'ar-3',
+    project_id: 'p-scam',
+    adviser_id: 'u-priya',
+    invited_by: 'u-maria',
+    status: 'declined',
+    created_at: '2026-09-01T10:00:00Z',
+    responded_at: '2026-09-02T08:00:00Z',
+  },
+];
+
+// --- ADVISER_EXPERTISE -------------------------------------------------
+// public.adviser_expertise (48_adviser_expertise.sql, issue #60): the areas
+// an adviser advises in, as skill ids. Its own table and not userSkills, for
+// the reason the migration gives — userSkills is what the matching engine
+// scores a student on, and resume import writes it.
+//
+// Only faculty rows here, because only faculty can be asked to advise. Luis
+// is deliberately left out so "a faculty member who has listed nothing" has
+// somewhere to show itself.
+export const adviserExpertise = [
+  { user_id: 'u-dana', skill_id: 's-python' },
+  { user_id: 'u-dana', skill_id: 's-opencv' },
+  { user_id: 'u-priya', skill_id: 's-react' },
+  { user_id: 'u-priya', skill_id: 's-figma' },
+  { user_id: 'u-omar', skill_id: 's-pg' },
+  { user_id: 'u-sofia', skill_id: 's-react' },
+  { user_id: 'u-sofia', skill_id: 's-js' },
+];
+
+// The areas one adviser advises in, by category then name — the order
+// my_advising() and search_advisers() both return them in.
+export function expertiseForAdviser(userId) {
+  return adviserExpertise
+    .filter((row) => row.user_id === userId)
+    .map((row) => skillById[row.skill_id])
+    .filter(Boolean)
+    .map((sk) => ({ id: sk.id, name: sk.name, category: sk.category }))
+    .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+}
+
+// How many teams someone advises, and whether that fills the maximum they
+// set. Accepted rows only: a pending invitation does not fill a spot. And
+// this semester's only (#61): last semester's teams ended with it.
+export function advisingAccepted(userId) {
+  return adviserRequests.filter(
+    (r) => r.adviser_id === userId && r.status === 'accepted' && isCurrentProject(r.project_id)
+  ).length;
+}
+
+export function advisingIsFull(user) {
+  if (user?.advising_max_teams === null || user?.advising_max_teams === undefined) return false;
+  return advisingAccepted(user.id) >= user.advising_max_teams;
+}
+
+// The open invitation or adviser for a project, if it has one. 'cancelled' is
+// left out the way project_adviser() leaves it out: the owner undid it, so
+// the panel should read as empty rather than naming whoever they dropped.
+export function adviserFor(projectId) {
+  const rows = adviserRequests
+    .filter((r) => r.project_id === projectId && r.status !== 'cancelled')
+    .sort((a, b) => {
+      const aOpen = a.status === 'pending' || a.status === 'accepted';
+      const bOpen = b.status === 'pending' || b.status === 'accepted';
+      if (aOpen !== bOpen) return aOpen ? -1 : 1;
+      return b.created_at.localeCompare(a.created_at);
+    });
+  return rows[0] ?? null;
+}
+
+// --- CHECK_INS ----------------------------------------------------------
+// check_ins: id, project_id, user_id, week_start ('YYYY-MM-DD', a Monday in
+// Central time), did, doing_next, blockers (null when none), created_at,
+// updated_at. See supabase/42_check_ins.sql. One per member per project per
+// week. Seeded for the lab-scheduler team, the one formed team here: both
+// checked in last week (Priya with a blocker), and only Omar so far this week.
+const thisWeek = weekStart();
+const lastWeek = addWeeks(thisWeek, -1);
+export const checkIns = [
+  {
+    id: 'ci-1', project_id: 'p-lab', user_id: 'u-omar', week_start: lastWeek,
+    did: 'Set up the repo and the CI pipeline.', doing_next: 'Booking API endpoints.', blockers: null,
+    created_at: `${lastWeek}T20:00:00Z`, updated_at: `${lastWeek}T20:00:00Z`,
+  },
+  {
+    id: 'ci-2', project_id: 'p-lab', user_id: 'u-priya', week_start: lastWeek,
+    did: 'Wireframes for the booking flow.', doing_next: 'High-fidelity mockups.',
+    blockers: 'Still waiting on the lab manager for the room list.',
+    created_at: `${lastWeek}T21:00:00Z`, updated_at: `${lastWeek}T21:00:00Z`,
+  },
+  {
+    id: 'ci-3', project_id: 'p-lab', user_id: 'u-omar', week_start: thisWeek,
+    did: 'Booking endpoints, with tests.', doing_next: 'Conflict detection for double bookings.', blockers: null,
+    created_at: `${thisWeek}T18:00:00Z`, updated_at: `${thisWeek}T18:00:00Z`,
+  },
+];
+
 // --- MILESTONES / NOTIFICATIONS / ADMIN_ACTIONS -----------------------
 // See supabase/26_milestones.sql. milestones: id, name, due_at,
 // is_formation_deadline, message — at most one has the flag, and its due_at is when
@@ -316,20 +546,21 @@ export const joinRequests = [
 // admin_actions, the record of every admin placement change.
 export const milestones = [];
 
-// formation_deadline() in 26_milestones.sql.
+// formation_deadline(): this semester's flagged milestone (50_semesters.sql).
 export function formationDeadline() {
-  return milestones.find((m) => m.is_formation_deadline)?.due_at ?? null;
+  return milestones.find((m) => m.is_formation_deadline && inCurrentSemester(m))?.due_at ?? null;
 }
 
-// Tests set the deadline directly. null clears it.
+// Tests set the deadline directly. null clears it. This semester's only.
 export function setFormationDeadline(dueAt) {
   for (let i = milestones.length - 1; i >= 0; i -= 1) {
-    if (milestones[i].is_formation_deadline) milestones.splice(i, 1);
+    if (milestones[i].is_formation_deadline && inCurrentSemester(milestones[i])) milestones.splice(i, 1);
   }
   if (dueAt) {
     milestones.push({
       id: `ms-deadline-${Date.now()}`, name: 'Team formation deadline', due_at: dueAt,
       is_formation_deadline: true, message: '', updated_at: new Date().toISOString(),
+      semester_id: currentSemesterId(),
     });
   }
 }
@@ -338,6 +569,20 @@ export const notifications = [];
 
 export const adminActions = [];
 
+// --- DELIVERABLES (#57) ------------------------------------------------
+// See supabase/45_milestone_deliverables.sql. A milestone takes a
+// deliverable when its requires_deliverable is true (a missing flag reads
+// as false, as the column's default does). deliverableSubmissions: id,
+// project_id, milestone_id, version, kind ('file' | 'link'), file_path,
+// file_name, file_size, file_type, link_url, is_late, status,
+// submitted_by, submitted_at — append-only, one row per version.
+// deliverableComments: id, project_id, milestone_id, submission_id,
+// author_id, body, decision, created_at. deliverableFiles stands in for
+// the Storage bucket: path -> { size, mimetype, url }.
+export const deliverableSubmissions = [];
+export const deliverableComments = [];
+export const deliverableFiles = new Map();
+
 // --- NEXT STEPS --------------------------------------------------------
 // See supabase/33_next_steps.sql. nextSteps: id, title, due_at (or null),
 // sort_order (1..n, the order teams see), seeded with the same starting
@@ -345,10 +590,10 @@ export const adminActions = [];
 // completed_by, completed_at — one per step a team has checked off
 // (set_next_step_done(), #30).
 export const nextSteps = [
-  { id: 'ns-roster', title: 'Confirm your roster', due_at: null, sort_order: 1 },
-  { id: 'ns-repo', title: 'Create the repo and add your adviser', due_at: null, sort_order: 2 },
-  { id: 'ns-meeting', title: 'Schedule your first adviser meeting', due_at: null, sort_order: 3 },
-  { id: 'ns-proposal', title: 'Submit your project proposal', due_at: null, sort_order: 4 },
+  { id: 'ns-roster', title: 'Confirm your roster', due_at: null, sort_order: 1, semester_id: FIRST_SEMESTER_ID },
+  { id: 'ns-repo', title: 'Create the repo and add your adviser', due_at: null, sort_order: 2, semester_id: FIRST_SEMESTER_ID },
+  { id: 'ns-meeting', title: 'Schedule your first adviser meeting', due_at: null, sort_order: 3, semester_id: FIRST_SEMESTER_ID },
+  { id: 'ns-proposal', title: 'Submit your project proposal', due_at: null, sort_order: 4, semester_id: FIRST_SEMESTER_ID },
 ];
 export const nextStepCompletions = [];
 
@@ -359,6 +604,102 @@ export const nextStepCompletions = [];
 // /announcements (missing means never, so everything is new).
 export const announcements = [];
 export const announcementsSeenAt = {};
+
+// --- Which semester a row is in (#61) ----------------------------------
+// The database answers these in 50_semesters.sql: projects carry
+// semester_id, and everything hanging off a project or team inherits it.
+// The read paths below that mean "this semester" ask these and nothing else,
+// the way the SQL ones ask current_semester_id().
+
+// A row with no semester_id is Fall 2026's, exactly as the migration's
+// backfill puts every row that predates semesters there — which is also what
+// lets fixtures written before #61 keep meaning what they meant.
+export function rowSemesterId(row) {
+  return row ? row.semester_id ?? FIRST_SEMESTER_ID : null;
+}
+
+export function projectSemesterId(projectId) {
+  return rowSemesterId(projects.find((p) => p.id === projectId));
+}
+
+export function teamSemesterId(teamId) {
+  return projectSemesterId(teams.find((t) => t.id === teamId)?.project_id);
+}
+
+// projects' select policy: the current semester, and nothing else.
+export function isCurrentProject(projectId) {
+  const current = currentSemesterId();
+  return current !== null && projectSemesterId(projectId) === current;
+}
+
+export function isCurrentTeam(teamId) {
+  return isCurrentProject(teams.find((t) => t.id === teamId)?.project_id);
+}
+
+// For milestones, announcements and next steps, which carry their own.
+export function inCurrentSemester(row) {
+  const current = currentSemesterId();
+  return current !== null && rowSemesterId(row) === current;
+}
+
+// private.current_team_id(): the seat a student holds this semester. A seat
+// on an archived team is history, not "already on a team".
+export function currentMembership(userId) {
+  return teamMembers.find((tm) => tm.user_id === userId && isCurrentTeam(tm.team_id)) ?? null;
+}
+
+// semester_enrollments (50_semesters.sql, decision 9): who is taking the
+// course in which semester. Everyone seeded is in Fall 2026, as the
+// migration enrolls every existing account in the first semester. The
+// database also enrolls anyone who takes a seat or asks to join a team in a
+// semester; isEnrolled() reads that off the seats and requests themselves
+// rather than every mock write remembering to add a row.
+export const semesterEnrollments = [];
+
+export function isEnrolled(userId, semesterId) {
+  if (!userId || !semesterId) return false;
+  if (semesterId === FIRST_SEMESTER_ID && users.some((u) => u.id === userId && !u.is_admin)) {
+    return true;
+  }
+  return (
+    semesterEnrollments.some((e) => e.user_id === userId && e.semester_id === semesterId) ||
+    teamMembers.some((tm) => tm.user_id === userId && teamSemesterId(tm.team_id) === semesterId) ||
+    joinRequests.some((r) => r.user_id === userId && projectSemesterId(r.project_id) === semesterId)
+  );
+}
+
+export function enroll(userId, semesterId) {
+  if (!isEnrolled(userId, semesterId)) {
+    semesterEnrollments.push({ semester_id: semesterId, user_id: userId, enrolled_at: new Date().toISOString() });
+  }
+}
+
+// private.is_current_student(): not an admin, not on the faculty list, and
+// in the current semester.
+export function isCurrentStudent(user) {
+  return Boolean(user) && !user.is_admin && !user.is_faculty && isEnrolled(user.id, currentSemesterId());
+}
+
+// private.require_open_semester(), the archive guard's sentence.
+export function assertOpenSemester(semesterId) {
+  const semester = semesters.find((s) => s.id === semesterId);
+  if (semester?.closed_at) {
+    throw new Error(`${semester.name} has been closed — past semesters are read-only`);
+  }
+}
+
+export function assertOpenProject(projectId) {
+  assertOpenSemester(projectSemesterId(projectId));
+}
+
+// The guard's other half: a new row goes in the current semester, and with
+// none open there is nowhere for it to go.
+export const NO_OPEN_SEMESTER = 'No semester is open right now — an admin has to start the next one first';
+export function requireCurrentSemesterId() {
+  const id = currentSemesterId();
+  if (!id) throw new Error(NO_OPEN_SEMESTER);
+  return id;
+}
 
 // --- Composition helpers ----------------------------------------------
 // These stand in for the joins the backend will do. Keeping them here
@@ -391,6 +732,7 @@ export function buildProject(project, viewerId = null) {
           name: userById[tm.user_id].name,
           role_id: tm.role_id,
           role: roleById[tm.role_id]?.name ?? null,
+          joined_at: tm.joined_at ?? null,
         }))
     : [];
   // Same rule as team_members RLS: any signed-in viewer sees the roster, guests
@@ -417,9 +759,24 @@ export function buildProject(project, viewerId = null) {
     ? Math.round(allMembers.reduce((sum, m) => sum + userById[m.user_id].availability_hours, 0) / allMembers.length)
     : 0;
 
+  // Accepted advisers only, the same as project_advisers() in
+  // supabase/39_project_advisers.sql: a card names an adviser who said yes,
+  // never an invitation still out. An adviser is an identity, so guests get
+  // null here like they do for members and average availability.
+  const settledAdviser = (() => {
+    const row = adviserFor(project.id);
+    return row && row.status === 'accepted' ? row : null;
+  })();
+
   return {
     ...project,
     creator_name: userById[project.creator_id].name,
+    adviser_id: viewerId && settledAdviser ? settledAdviser.adviser_id : null,
+    adviser_name: viewerId && settledAdviser ? userById[settledAdviser.adviser_id].name : null,
+    // Always a string, never undefined: composeProject() in the real client
+    // returns '' for a project with nothing linked, and a mock shape that
+    // differs from the real one is how #47 shipped a broken query (#58).
+    github_repo: project.github_repo ?? '',
     team_id: team ? team.id : null,
     formed_at: team ? team.formed_at : null,
     members,

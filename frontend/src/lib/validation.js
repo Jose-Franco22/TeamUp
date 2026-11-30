@@ -9,6 +9,16 @@ export const BIO_MAX = 500;
 export const AVAILABILITY_MIN = 0;
 export const AVAILABILITY_MAX = 40;
 
+// How many teams an adviser will advise at once (issue #60). Mirrored by
+// users_advising_max_teams_range_check in supabase/48_adviser_expertise.sql.
+// There is no zero: an adviser who will take no teams turns the Available to
+// advise switch off, which is a different statement and has a different
+// effect — it hides them from search instead of showing them as full.
+export const ADVISING_MAX_MIN = 1;
+export const ADVISING_MAX_MAX = 20;
+export const ADVISING_MAX_RANGE =
+  `The most teams you'll advise has to be between ${ADVISING_MAX_MIN} and ${ADVISING_MAX_MAX}`;
+
 // Project fields (issue #23). Mirrored by CHECK constraints in
 // supabase/16_project_validation.sql and by the raises in create_project()
 // and update_project(), which are the real boundary.
@@ -55,6 +65,18 @@ function checkAvailability(raw) {
   return { value: hours };
 }
 
+// Empty means "no limit I've set", which the database stores as null and
+// every reader treats as never full. That is a real answer rather than a
+// missing one, so it is not an error.
+function checkAdvisingMaxTeams(raw) {
+  const text = typeof raw === 'number' ? String(raw) : String(raw ?? '').trim();
+  if (text === '') return { value: null };
+  if (!/^\d+$/.test(text)) return { error: 'The most teams you’ll advise must be a whole number' };
+  const teams = Number(text);
+  if (teams < ADVISING_MAX_MIN || teams > ADVISING_MAX_MAX) return { error: ADVISING_MAX_RANGE };
+  return { value: teams };
+}
+
 function checkGithubUrl(raw) {
   const url = String(raw ?? '').trim();
   if (url === '') return { value: '' };
@@ -74,6 +96,7 @@ const PROFILE_CHECKS = {
   bio: checkBio,
   github_url: checkGithubUrl,
   availability_hours: checkAvailability,
+  advising_max_teams: checkAdvisingMaxTeams,
 };
 
 // Validates whichever profile fields are present in `input` (so a partial
@@ -240,6 +263,7 @@ const CONSTRAINT_FIELDS = {
   users_github_url_format_check: ['github_url', 'Use your GitHub profile link, like https://github.com/your-username'],
   users_availability_hours_range_check: ['availability_hours', `Hours must be between ${AVAILABILITY_MIN} and ${AVAILABILITY_MAX}`],
   users_availability_hours_check: ['availability_hours', `Hours must be between ${AVAILABILITY_MIN} and ${AVAILABILITY_MAX}`],
+  users_advising_max_teams_range_check: ['advising_max_teams', ADVISING_MAX_RANGE],
   projects_title_length_check: ['title', TITLE_RANGE],
   projects_description_length_check: ['description', DESCRIPTION_RANGE],
   projects_team_size_target_check: ['team_size_target', TEAM_SIZE_RANGE],
@@ -323,6 +347,64 @@ export function validateMilestone({ name, due_at, message }) {
   const checked = checkMilestoneMessage(message);
   if (checked.error) errors.message = checked.error;
   else values.message = checked.value;
+
+  return { values, errors, isValid: Object.keys(errors).length === 0 };
+}
+
+// --- Semesters (#61) -------------------------------------------------------
+// Mirrored by start_semester() in supabase/50_semesters.sql, which is the
+// real boundary. Same name rules as a milestone, 40 characters at most, since
+// the name is what an admin types to close the semester. The formation
+// deadline has to be in the future (a past one would lock every roster the
+// day the semester opened) and fall on or before the semester's last day,
+// as a Central-time date — the class's timezone, which the server uses too.
+export const SEMESTER_NAME_MAX = 40;
+export const SEMESTER_DATE_MIN = '2000-01-01';
+export const SEMESTER_DATE_MAX = '2100-01-01';
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+// "2026-12-12" for the Central-time calendar day `when` falls on.
+export function centralDate(when) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(when);
+}
+
+export function validateSemester({ name, starts_on, ends_on, formation_deadline }, { now = new Date() } = {}) {
+  const errors = {};
+  const values = {};
+
+  const trimmed = String(name ?? '').trim();
+  if (trimmed === '') errors.name = 'Give the semester a name';
+  else if (charCount(trimmed) > SEMESTER_NAME_MAX) {
+    errors.name = `Keep the semester name to ${SEMESTER_NAME_MAX} characters or fewer`;
+  } else if (/[\x00-\x1F\x7F-\x9F]/.test(trimmed) || INVISIBLE.test(trimmed)) {
+    errors.name = "The semester name can't contain line breaks, hidden or control characters";
+  } else if (!HAS_WORDS.test(trimmed)) {
+    errors.name = 'The semester name has to include letters or numbers';
+  } else values.name = trimmed;
+
+  const checkDate = (raw, field, missing) => {
+    const text = String(raw ?? '').trim();
+    if (!ISO_DATE.test(text) || Number.isNaN(new Date(`${text}T00:00:00Z`).getTime())) {
+      errors[field] = missing;
+    } else if (text < SEMESTER_DATE_MIN || text >= SEMESTER_DATE_MAX) {
+      errors[field] = 'Pick dates between 2000 and 2099';
+    } else values[field] = text;
+  };
+  checkDate(starts_on, 'starts_on', 'Give the semester a start date');
+  checkDate(ends_on, 'ends_on', 'Give the semester an end date');
+  if (values.starts_on && values.ends_on && values.ends_on <= values.starts_on) {
+    errors.ends_on = 'The semester has to end after it starts';
+    delete values.ends_on;
+  }
+
+  const when = formation_deadline ? new Date(formation_deadline) : null;
+  if (!when || Number.isNaN(when.getTime())) errors.formation_deadline = 'Set the team formation deadline';
+  else if (when <= now) errors.formation_deadline = 'The team formation deadline has to be in the future';
+  else if (values.ends_on && centralDate(when) > values.ends_on) {
+    errors.formation_deadline = "The team formation deadline has to fall on or before the semester's last day";
+  } else values.formation_deadline = when.toISOString();
 
   return { values, errors, isValid: Object.keys(errors).length === 0 };
 }

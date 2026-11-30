@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   deleteAnnouncement,
   getAnnouncementFeed,
@@ -10,7 +10,7 @@ import {
 import { useSession } from '../auth/SessionContext';
 import useAsync from '../components/useAsync';
 import { Empty, ErrorState, Loading } from '../components/States';
-import { formatDue } from '../components/Milestones';
+import { DeliverableTag, HandItInButton, formatDue } from '../components/Milestones';
 import { relativeDue } from '../lib/deadlines';
 import {
   ANNOUNCEMENT_BODY_MAX,
@@ -29,6 +29,7 @@ export const ANNOUNCEMENTS_SEEN = 'teamup:announcements-seen';
 export default function Announcements() {
   const { user } = useSession();
   const isAdmin = user?.is_admin === true;
+  const navigate = useNavigate();
   const feed = useAsync(getAnnouncementFeed, []);
   const schedule = useAsync(getMilestones, []);
   const [editing, setEditing] = useState(null);
@@ -67,9 +68,16 @@ export default function Announcements() {
         ) : upcoming.length === 0 ? (
           <Empty title="No upcoming deadlines.">
             {isAdmin ? (
-              <p>
-                Add them on the <Link to="/admin/milestones">Milestones</Link> tab.
-              </p>
+              <>
+                <p>Add them on the Milestones tab.</p>
+                <button
+                  type="button"
+                  className="btn ghost empty-action"
+                  onClick={() => navigate('/admin/milestones')}
+                >
+                  Manage milestones
+                </button>
+              </>
             ) : (
               <p>Deadlines appear here as soon as they're set.</p>
             )}
@@ -86,8 +94,11 @@ export default function Announcements() {
                   <h3>
                     {m.name}
                     {m.is_formation_deadline && <span className="pill warn">Rosters lock</span>}
+                    {m.requires_deliverable && <DeliverableTag />}
                   </h3>
                   {m.message && <p className="post-body">{m.message}</p>}
+                  {/* Admins see which milestones take one, but hand nothing in. */}
+                  {m.requires_deliverable && !isAdmin && <HandItInButton milestoneId={m.id} milestoneName={m.name} />}
                 </div>
               </li>
             ))}
