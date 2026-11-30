@@ -4,7 +4,8 @@
 //
 //   * every insert into public.notifications: emails the one recipient, if
 //     email.js knows the kind and their preference allows it;
-//   * every insert into public.announcements: emails everyone but the author.
+//   * every insert into public.announcements: emails everyone it's for,
+//     the admin who posted it included.
 //     Announcements are essential, so nobody's preference stops them.
 //   * every insert into public.adviser_digests: emails that adviser their
 //     weekly digest (#59), unless they've turned it off since the job ran.
@@ -117,9 +118,9 @@ async function emailAnnouncement(db: SupabaseClient, id: string) {
   if (error) return reply(error.message, 500);
   if (!a) return reply('Announcement not found', 404);
 
-  // Everyone with an address but the admin who posted it, leaving out
+  // Everyone with an address, the admin who posted it included, leaving out
   // students who aren't in the announcement's semester — the rule is
-  // announcement_recipients() in 50_semesters.sql, ordered so each
+  // announcement_recipients() (52_announcements_include_author.sql), ordered so each
   // announcement-<id>-<batch> idempotency key covers the same people if the
   // webhook fires twice. Essential, so email_notifications isn't read.
   const { data: users, error: usersError } = await db.rpc('announcement_recipients', {

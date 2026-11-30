@@ -199,7 +199,9 @@ the `deadline-reminders` job is listed under Integrations → Cron in the Supaba
 
 ## Semesters (#61)
 
-Apply `supabase/50_semesters.sql` after `49`, then `supabase/51_user_update_columns.sql`.
+Apply `supabase/50_semesters.sql` after `49`, then `supabase/51_user_update_columns.sql`, then
+`supabase/52_announcements_include_author.sql` (announcement emails also go to the admin who
+posted them).
 Rehearse a full close-and-start on a Supabase branch database first: the migration backfills every
 existing row into Fall 2026.
 

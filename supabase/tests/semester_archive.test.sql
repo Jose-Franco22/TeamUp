@@ -899,8 +899,8 @@ select ok(
   current_setting('tests.spring_recipients')::jsonb @> '["una61@utrgv.edu", "oscar61@utrgv.edu", "ada61@utrgv.edu"]'::jsonb,
   'Spring''s notice goes to Spring''s students, Oscar who joined, and faculty');
 select ok(
-  not current_setting('tests.spring_recipients')::jsonb ? 'admin61a@utrgv.edu',
-  'but not to the admin who posted it');
+  current_setting('tests.spring_recipients')::jsonb ? 'admin61a@utrgv.edu',
+  'and to the admin who posted it (52_announcements_include_author.sql)');
 select ok(
   not exists (
     select 1 from public.announcement_recipients(current_setting('tests.fall_notice')::uuid)

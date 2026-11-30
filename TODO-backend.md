@@ -400,7 +400,7 @@ Email goes out from the `notify-email` Edge Function (`supabase/functions/notify
 - **every new `notifications` row** — it emails that one recipient if `email.js` knows the kind:
   `join_request`, `request_accepted`, `request_declined`, `team_complete` (the "team full" email),
   and `deadline_reminder`, which #43's reminder job will write. Every other kind stays in-app only.
-- **every new `announcements` row** — it emails everyone except the admin who posted it, one email
+- **every new `announcements` row** — it emails everyone, the admin who posted it included, one email
   per person, in Resend batches of 100. Edits are not re-sent.
 - **every new `adviser_digests` row** — it emails that adviser their weekly digest (#59,
   `digest.js`). The rows come from `private.send_adviser_digests()`, which pg_cron runs Mondays at
